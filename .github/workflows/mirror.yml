@@ -1,0 +1,52 @@
+name: mirror
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: first chunk id (inclusive)
+        required: true
+        default: '0'
+      to:
+        description: last chunk id (inclusive)
+        required: true
+        default: '1'
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        env:
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+        run: |
+          python3 -c '
+          import json, os
+          a, b = int(os.environ["FROM"]), int(os.environ["TO"])
+          assert 0 <= a <= b <= a + 255, "range too wide (max 256)"
+          print("matrix=" + json.dumps({"chunk": [f"{i:04d}" for i in range(a, b + 1)]}))
+          ' >> "$GITHUB_OUTPUT"
+  mirror:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    env:
+      RCLONE_CONFIG_GDRIVE_TYPE: drive
+      RCLONE_CONFIG_GDRIVE_SCOPE: drive
+      RCLONE_CONFIG_GDRIVE_TOKEN: ${{ secrets.RCLONE_DRIVE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: install rclone
+        run: |
+          curl -fsSL https://downloads.rclone.org/rclone-current-linux-amd64.zip -o r.zip
+          unzip -q r.zip
+          sudo install rclone-*/rclone /usr/local/bin/
+          rclone version | head -1
+      - name: mirror chunk
+        run: bash mirror_chunk.sh "${{ matrix.chunk }}"
