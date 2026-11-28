@@ -2,16 +2,18 @@ name: mirror
 on:
   workflow_dispatch:
     inputs:
-      from:
-        description: first chunk id (inclusive)
+      chunks:
+        description: comma-separated chunk ids (max 256)
         required: true
-        default: '0'
-      to:
-        description: last chunk id (inclusive)
-        required: true
-        default: '1'
+        default: '0000,0001'
+  schedule:
+    - cron: '0 1 * * *'
+permissions:
+  contents: read
+  actions: write
 jobs:
   plan:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
@@ -19,16 +21,17 @@ jobs:
       - uses: actions/checkout@v4
       - id: m
         env:
-          FROM: ${{ inputs.from }}
-          TO: ${{ inputs.to }}
+          CHUNKS: ${{ inputs.chunks }}
         run: |
           python3 -c '
-          import json, os
-          a, b = int(os.environ["FROM"]), int(os.environ["TO"])
-          assert 0 <= a <= b <= a + 255, "range too wide (max 256)"
-          print("matrix=" + json.dumps({"chunk": [f"{i:04d}" for i in range(a, b + 1)]}))
+          import json, os, re
+          ids = os.environ["CHUNKS"].split(",")
+          assert 1 <= len(ids) <= 256, "max 256 chunks"
+          assert all(re.fullmatch(r"[0-9]{4}", i) for i in ids), "bad chunk id"
+          print("matrix=" + json.dumps({"chunk": ids}))
           ' >> "$GITHUB_OUTPUT"
   mirror:
+    if: github.event_name == 'workflow_dispatch'
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 350
@@ -47,6 +50,38 @@ jobs:
           curl -fsSL https://downloads.rclone.org/rclone-current-linux-amd64.zip -o r.zip
           unzip -q r.zip
           sudo install rclone-*/rclone /usr/local/bin/
-          rclone version | head -1
       - name: mirror chunk
         run: bash mirror_chunk.sh "${{ matrix.chunk }}"
+  chain:
+    if: always() && github.event_name == 'workflow_dispatch'
+    needs: mirror
+    runs-on: ubuntu-latest
+    env:
+      RCLONE_CONFIG_GDRIVE_TYPE: drive
+      RCLONE_CONFIG_GDRIVE_SCOPE: drive
+      RCLONE_CONFIG_GDRIVE_TOKEN: ${{ secrets.RCLONE_DRIVE_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: install rclone
+        run: |
+          curl -fsSL https://downloads.rclone.org/rclone-current-linux-amd64.zip -o r.zip
+          unzip -q r.zip
+          sudo install rclone-*/rclone /usr/local/bin/
+      - run: python3 dispatch_next.py
+  daily:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    env:
+      RCLONE_CONFIG_GDRIVE_TYPE: drive
+      RCLONE_CONFIG_GDRIVE_SCOPE: drive
+      RCLONE_CONFIG_GDRIVE_TOKEN: ${{ secrets.RCLONE_DRIVE_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: install rclone
+        run: |
+          curl -fsSL https://downloads.rclone.org/rclone-current-linux-amd64.zip -o r.zip
+          unzip -q r.zip
+          sudo install rclone-*/rclone /usr/local/bin/
+      - run: python3 dispatch_next.py
