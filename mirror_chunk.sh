@@ -33,7 +33,7 @@ while IFS=, read -r full size; do
   fi
   lfs=0
   [ -n "$(git -C work.git lfs ls-files 2>/dev/null | head -1)" ] && lfs=1
-  if ! git -C work.git bundle create repo.bundle --all 2>bundle.err || [ ! -s repo.bundle ]; then
+  if ! git -C work.git bundle create "$PWD/repo.bundle" --all 2>bundle.err || [ ! -s repo.bundle ]; then
     printf '%s\tFAIL_BUNDLE\t0\t%s\n' "$full" "$lfs" >> "$LEDGER"
     echo "FAIL_BUNDLE $full: $(tail -1 bundle.err)"
     rm -rf work.git repo.bundle
