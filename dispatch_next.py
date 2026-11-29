@@ -61,7 +61,8 @@ req = urllib.request.Request(
     f"https://api.github.com/repos/{REPO}/actions/runs?per_page=30",
     headers={"Authorization": f"Bearer {token}"})
 runs = json.load(urllib.request.urlopen(req))
-if any(r["name"] == "mirror" and r["status"] in ("in_progress", "queued") for r in runs["workflow_runs"]):
+self_id = os.environ.get("GITHUB_RUN_ID")
+if any(r["name"] == "mirror" and r["status"] in ("in_progress", "queued") and str(r["id"]) != self_id for r in runs["workflow_runs"]):
     print("mirror run already active; skip")
     raise SystemExit(0)
 
