@@ -7,7 +7,7 @@ REMOTE_BASE="gdrive:GordonWPS/OpenProjects"
 : > "$LEDGER"
 
 upload_ledger() {
-  rclone copyto "$LEDGER" "$REMOTE_BASE/_ledger/${LEDGER}" --retries 3 --low-level-retries 5 >/dev/null 2>&1 || true
+  rclone copyto "$LEDGER" "$REMOTE_BASE/_ledger/${LEDGER}" --retries 5 --retries-sleep 45s --low-level-retries 15 >/dev/null 2>&1 || true
 }
 trap upload_ledger EXIT
 
@@ -45,7 +45,7 @@ while IFS=, read -r full size mode; do
       mkdir parts
       split -b 2000M -a 3 repo.snapshot.tar.gz parts/part-
       rm -f repo.snapshot.tar.gz
-      if rclone copy parts "$dest.parts" --transfers 4 --retries 3 --low-level-retries 10 --timeout 300s 2>up.err; then
+      if rclone copy parts "$dest.parts" --transfers 4 --retries 5 --retries-sleep 45s --low-level-retries 15 --tpslimit 2 --timeout 300s 2>up.err; then
         bad=0
         for p in parts/part-*; do
           rs=$(rclone lsl "$dest.parts/$(basename "$p")" 2>/dev/null | awk '{print $1}')
@@ -63,8 +63,13 @@ while IFS=, read -r full size mode; do
       fi
       rm -rf parts
     else
-      if rclone copyto repo.snapshot.tar.gz "$dest" --retries 3 --low-level-retries 10 --timeout 300s 2>up.err; then
-        remote_size=$(rclone lsl "$dest" 2>/dev/null | awk '{print $1}')
+      if rclone copyto repo.snapshot.tar.gz "$dest" --retries 5 --retries-sleep 45s --low-level-retries 15 --tpslimit 2 --timeout 300s 2>up.err; then
+        remote_size=""
+    for vtry in 1 2 3; do
+      remote_size=$(rclone lsl "$dest" 2>/dev/null | awk '{print $1}')
+      [ -n "$remote_size" ] && break
+      sleep 15
+    done
         if [ "$remote_size" = "$local_size" ]; then
           printf '%s\tOK\t%s\t%s\n' "$full" "$local_size" "$lfs" >> "$LEDGER"
           echo "OK $full $local_size"
@@ -99,7 +104,7 @@ while IFS=, read -r full size mode; do
   fi
   lfs=0
   [ -n "$(git -C work.git lfs ls-files 2>/dev/null | head -1)" ] && lfs=1
-  if ! git -C work.git bundle create "$PWD/repo.bundle" --branches --tags 2>bundle.err || [ ! -s repo.bundle ]; then
+  if ! git -c pack.threads=1 -c pack.windowMemory=512m -C work.git bundle create "$PWD/repo.bundle" --branches --tags 2>bundle.err || [ ! -s repo.bundle ]; then
     printf '%s\tFAIL_BUNDLE\t0\t%s\n' "$full" "$lfs" >> "$LEDGER"
     echo "FAIL_BUNDLE $full: $(tail -1 bundle.err)"
     rm -rf work.git repo.bundle
@@ -107,8 +112,13 @@ while IFS=, read -r full size mode; do
   fi
   rm -rf work.git
   local_size=$(stat -c %s repo.bundle)
-  if rclone copyto repo.bundle "$dest" --retries 3 --low-level-retries 10 --timeout 300s --contimeout 60s 2>up.err; then
-    remote_size=$(rclone lsl "$dest" 2>/dev/null | awk '{print $1}')
+  if rclone copyto repo.bundle "$dest" --retries 5 --retries-sleep 45s --low-level-retries 15 --tpslimit 2 --timeout 300s --contimeout 60s 2>up.err; then
+    remote_size=""
+    for vtry in 1 2 3; do
+      remote_size=$(rclone lsl "$dest" 2>/dev/null | awk '{print $1}')
+      [ -n "$remote_size" ] && break
+      sleep 15
+    done
     if [ "$remote_size" = "$local_size" ]; then
       printf '%s\tOK\t%s\t%s\n' "$full" "$local_size" "$lfs" >> "$LEDGER"
       echo "OK $full $local_size"

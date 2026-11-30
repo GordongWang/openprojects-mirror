@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 20
+      max-parallel: 6
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     env:
       RCLONE_CONFIG_GDRIVE_TYPE: drive
